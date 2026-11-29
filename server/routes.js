@@ -1,7 +1,6 @@
-/* 本文件由 DeepSeek v4.1 FLASH 模型编写 */
 import { Router } from 'express';
 import { db, getSettings, setSettings } from './db.js';
-import { fetchFx, fxToCny } from './fx.js';
+import { fetchFx, fxToCny, clearFxCache } from './fx.js';
 
 export const api = Router();
 
@@ -136,7 +135,8 @@ function enrich(records) {
 
 api.get('/overview', wrap(async (req, res) => {
   const force = req.query.force === '1';
-  const fx = await fetchFx(force);
+  const fxRes = await fetchFx(force);
+  const fx = fxRes.rates;
   const portfolios = db.prepare('SELECT * FROM portfolios ORDER BY sort_order, id').all();
   const allRecords = db.prepare('SELECT * FROM month_records ORDER BY portfolio_id, month').all();
 
@@ -194,7 +194,12 @@ api.get('/overview', wrap(async (req, res) => {
   };
 
   res.json({
-    fx: { toCny: { USD: round(fxToCny(fx, 'USD'), 4), HKD: round(fxToCny(fx, 'HKD'), 4), CNY: 1 } },
+    fx: {
+      source: fxRes.source, // live / manual / fallback
+      fetchedAt: fxRes.fetchedAt || null,
+      error: fxRes.error || null,
+      toCny: { USD: round(fxToCny(fx, 'USD'), 4), HKD: round(fxToCny(fx, 'HKD'), 4), CNY: 1 },
+    },
     summaryCurrency,
     summary,
     portfolios: items,
@@ -210,7 +215,9 @@ api.get('/settings', wrap(async (_req, res) => {
 }));
 
 api.patch('/settings', wrap(async (req, res) => {
-  res.json(setSettings(req.body || {}));
+  const r = setSettings(req.body || {});
+  clearFxCache(); // 汇率来源或手填数值变了，缓存必须失效
+  res.json(r);
 }));
 
 api.get('/export', wrap(async (_req, res) => {

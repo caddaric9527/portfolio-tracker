@@ -109,7 +109,10 @@ token   = payload + "." + HMAC-SHA256(payload, secret)
 |---|---|---|
 | `public/*` 静态资源 | `Cache-Control: no-cache` + ETag | 早期用过 `maxAge: 1h`，结果改完前端一小时看不到变化，踩过坑 |
 | `index.html` 引用 | `?v=YYYYMMDD` 版本号 | 双保险，强制刷新引用 |
-| 汇率 | 内存缓存 6 小时，`?force=1` 可绕过 | 外部接口有速率限制，且日内波动对月报无意义 |
+| 汇率（实时） | 内存缓存 6 小时，`?force=1` 可绕过 | 外部接口有速率限制，且日内波动对月报无意义 |
+| 汇率（失败回落） | 只缓存 10 分钟 | 网络恢复后能自动重试，又不会每个请求都白等 8 秒超时 |
+
+`fetchFx()` 返回 `{ rates, source, error, fetchedAt }`，`source` 为 `live` / `manual` / `fallback`，前端据此渲染提示条。`PATCH /settings` 会调用 `clearFxCache()`，避免「改了汇率设置要等 6 小时」。
 
 ## 部署拓扑
 

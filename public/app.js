@@ -1,4 +1,3 @@
-/* 本文件由 DeepSeek v4.1 FLASH 模型编写 */
 /* 投资组合月度收益统计 */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -104,11 +103,40 @@ const pct = (v) => (isNum(v) ? (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%' :
 const cls = (v) => (!isNum(v) || Math.abs(Number(v)) < 1e-9 ? 'flat' : Number(v) > 0 ? 'up' : 'down');
 const signed = (v, cur = 'CNY', d = 2) => (isNum(v) ? (Number(v) > 0 ? '+' : '') + money(v, cur, d) : '—');
 
+/* ---------------- 汇率来源提示 ---------------- */
+function renderFxNote() {
+  const o = state.overview;
+  const el = $('#fxNote');
+  if (!el) return;
+  const f = o?.fx;
+  // 只有跨币种折算时才和汇率相关，单一币种不打扰
+  const needFx = o && o.summaryCurrency === 'CNY' && (o.portfolios || []).some((p) => p.currency && p.currency !== 'CNY');
+  if (!f || !f.source || !needFx) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  const usd = f.toCny?.USD;
+  const rate = isNum(usd) ? `1 USD ≈ ${Number(usd).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')} CNY` : '';
+  const at = f.fetchedAt ? new Date(f.fetchedAt).toLocaleString('zh-CN', { hour12: false }) : '';
+  const map = {
+    live: { cls: 'ok', icon: '●', text: `实时汇率 ${rate}` },
+    manual: { cls: 'neutral', icon: '●', text: `手动汇率 ${rate}（设置里固定）` },
+    fallback: { cls: 'warn', icon: '⚠', text: `汇率接口不可用，已按手动汇率 ${rate} 折算` },
+  };
+  const m = map[f.source] || map.manual;
+  let tip = '';
+  if (f.source === 'live') tip = at ? `，更新于 ${esc(at)}` : '';
+  else if (f.source === 'fallback') tip = f.error ? `（${esc(f.error)}）` : '（接口无响应）';
+  el.hidden = false;
+  el.className = `fx-note ${m.cls}`;
+  el.innerHTML = `<span class="dot">${m.icon}</span><span>${m.text}${tip}</span>`;
+}
+
 /* ---------------- 汇总卡片 ---------------- */
 function renderSummary() {
   const s = state.overview.summary;
   const cur = s.currency;
-  const cnyNote = cur === 'CNY' ? '' : ` · 汇率 1USD≈${state.overview.fx.toCny.USD}CNY`;
   const cards = [
     {
       label: `累计投入本金（${cur}）`,
@@ -128,12 +156,13 @@ function renderSummary() {
     {
       label: '总收益率',
       value: `<span class="${cls(s.returnPct)}">${pct(s.returnPct)}</span>`,
-      sub: `截至 ${esc(s.currentMonth)}${cnyNote}`,
+      sub: `截至 ${esc(s.currentMonth)}`,
     },
   ];
   $('#summaryCards').innerHTML = cards
     .map((c) => `<div class="card"><div class="label">${c.label}</div><div class="value">${c.value}</div><div class="sub">${c.sub}</div></div>`)
     .join('');
+  renderFxNote();
 }
 
 /* ---------------- 组合卡片 ---------------- */

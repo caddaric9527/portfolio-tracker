@@ -1,7 +1,7 @@
 # 本文件由 DeepSeek v4.1 FLASH 模型编写
 services:
   portfolio:
-    image: portfolio-tracker:2026.11.15
+    image: portfolio-tracker:2026.11.29
     build: .
     container_name: portfolio
     restart: unless-stopped

@@ -52,7 +52,7 @@ body:
     attributes:
       label: 版本
       description: 仓库根目录 `VERSION` 文件的内容，或镜像 tag
-      placeholder: 2026.11.15
+      placeholder: 2026.11.29
     validations:
       required: true
 

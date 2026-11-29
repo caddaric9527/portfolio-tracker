@@ -1,11 +1,10 @@
 <!DOCTYPE html>
-<!-- 本文件由 DeepSeek v4.1 FLASH 模型编写 -->
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>投资组合收益统计</title>
-  <link rel="stylesheet" href="/style.css?v=20261115b">
+  <link rel="stylesheet" href="/style.css?v=20261129">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
 </head>
 <body>
@@ -24,6 +23,7 @@
   </header>
 
   <main>
+    <div class="fx-note" id="fxNote" hidden></div>
     <section class="cards" id="summaryCards"></section>
 
     <section class="panel">
@@ -75,9 +75,9 @@
       <div class="modal-head"><h3 id="pfModalTitle">新增组合</h3><button class="btn icon" data-close>✕</button></div>
       <form id="formPortfolio" class="form-grid">
         <input type="hidden" name="id">
-        <label>组合名称<input type="text" name="name" maxlength="60" required placeholder="如：核心持有+卫星增强"></label>
-        <label>配置明细<input type="text" name="allocation" maxlength="200" placeholder="如：50% 宽基ETF + 50% 科技ETF"></label>
-        <label>定投方案<input type="text" name="dcaPlan" maxlength="200" placeholder="如：每月10日 200美元，偏差超过5%自动再平衡"></label>
+        <label>组合名称<input type="text" name="name" maxlength="60" required placeholder="如：稳健核心+科技成长"></label>
+        <label>配置明细<input type="text" name="allocation" maxlength="200" placeholder="如：50% IVV + 50% QQQM"></label>
+        <label>定投方案<input type="text" name="dcaPlan" maxlength="200" placeholder="如：每月10日 200美元，偏差>5%自动再平衡"></label>
         <label>计价币种
           <select name="currency">
             <option value="USD">美元 $</option>
@@ -102,8 +102,8 @@
         <label>组合<select name="portfolioId" id="recPortfolio" required></select></label>
         <label>月份<input type="month" name="month" id="recMonth" required></label>
         <div class="two-col">
-          <label>投入本金（累计）<input type="number" step="any" min="0" name="invested" required placeholder="如 1000.00"></label>
-          <label>当前市值<input type="number" step="any" min="0" name="value" required placeholder="如 1050.00"></label>
+          <label>投入本金（累计）<input type="number" step="any" min="0" name="invested" required placeholder="如 796.04"></label>
+          <label>当前市值<input type="number" step="any" min="0" name="value" required placeholder="如 818.06"></label>
         </div>
         <label>备注<input type="text" name="note" maxlength="200" placeholder="可留空"></label>
         <p class="muted small" id="recHint">投入本金填累计数（和表格里一致）；同一月份重复提交会覆盖旧值。</p>
@@ -158,6 +158,6 @@
   </div>
 
   <div id="toast"></div>
-  <script src="/app.js?v=20261115b"></script>
+  <script src="/app.js?v=20261129"></script>
 </body>
 </html>
