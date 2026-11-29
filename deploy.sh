@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 本文件由 DeepSeek v4.1 FLASH 模型编写
 # 全新安装脚本   用法：sudo bash deploy.sh [--wipe | --keep-data]
 #
 # 定位：本脚本只负责「在一台干净的设备上从零装好」。

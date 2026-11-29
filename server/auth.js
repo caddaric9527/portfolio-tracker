@@ -1,4 +1,3 @@
-/* 本文件由 DeepSeek v4.1 FLASH 模型编写 */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

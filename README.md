@@ -1,7 +1,6 @@
 # 投资组合月度收益统计
 
 > 自托管的个人投资组合记账站：每月填两个数，自动算出收益、收益率、本月盈亏和跨组合汇总。
-> **本项目全部代码由 DeepSeek v4.1 FLASH 模型编写。**
 
 ![Node](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
@@ -272,7 +271,7 @@ portfolio-tracker/
 
 ## 声明
 
-- **代码编写模型：DeepSeek v4.1 FLASH**（仓库内所有源码文件头部均有标注）
+- **开发方式**：借助 AI 编程助手辅助编写与重构
 - 仓库内容已脱敏：不含真实持仓金额、真实组合配置、个人昵称、内网地址、密码与密钥；`.env` 不入库，仅提供 `.env.example`
 - 本项目仅用于个人记账，**不构成任何投资建议**；数据由使用者自行录入与判断
 - 以 [MIT 许可证](LICENSE) 开源，可自由使用、修改与分发，保留版权声明即可

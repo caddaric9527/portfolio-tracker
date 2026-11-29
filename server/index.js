@@ -1,4 +1,3 @@
-/* 本文件由 DeepSeek v4.1 FLASH 模型编写 */
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

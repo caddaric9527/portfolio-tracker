@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 本文件由 DeepSeek v4.1 FLASH 模型编写
 # 部署自检脚本   用法：sudo bash check-deploy.sh
 # 逐项检查「磁盘源码 → 容器状态 → 镜像内文件 → 端口返回 → 认证有效性 → 数据」
 

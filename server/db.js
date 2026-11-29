@@ -1,4 +1,3 @@
-/* 本文件由 DeepSeek v4.1 FLASH 模型编写 */
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
