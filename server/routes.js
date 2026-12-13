@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { db, getSettings, setSettings } from './db.js';
 import { fetchFx, fxToCny, clearFxCache } from './fx.js';
+import { sendBackup, checkDue, bjParts, bjMonthKey } from './backup.js';
+import { validateMailConfig } from './mailer.js';
 
 export const api = Router();
 
@@ -135,6 +137,7 @@ function enrich(records) {
 
 api.get('/overview', wrap(async (req, res) => {
   const force = req.query.force === '1';
+  const settings = getSettings();
   const fxRes = await fetchFx(force);
   const fx = fxRes.rates;
   const portfolios = db.prepare('SELECT * FROM portfolios ORDER BY sort_order, id').all();
@@ -194,6 +197,7 @@ api.get('/overview', wrap(async (req, res) => {
   };
 
   res.json({
+    ui: { updown: settings.updown === 'green' ? 'green' : 'red' },
     fx: {
       source: fxRes.source, // live / manual / fallback
       fetchedAt: fxRes.fetchedAt || null,
@@ -209,15 +213,96 @@ api.get('/overview', wrap(async (req, res) => {
 
 /* ---------------- 设置 / 备份 ---------------- */
 
+const MAIL_KEYS = ['mail_enabled', 'mail_host', 'mail_port', 'mail_secure', 'mail_user', 'mail_pass', 'mail_from', 'mail_to', 'backup_day', 'backup_hour'];
+
 api.get('/settings', wrap(async (_req, res) => {
   const s = getSettings();
-  res.json({ fx_usd_cny: s.fx_usd_cny, fx_hkd_cny: s.fx_hkd_cny, fx_source: s.fx_source });
+  const mail = Object.fromEntries(MAIL_KEYS.map((k) => [k, s[k] ?? '']));
+  const v = validateMailConfig(s);
+  res.json({
+    updown: s.updown === 'green' ? 'green' : 'red',
+    fx_usd_cny: s.fx_usd_cny,
+    fx_hkd_cny: s.fx_hkd_cny,
+    fx_source: s.fx_source,
+    mail: {
+      ...mail,
+      mail_pass: '', // 永不回传明文
+      mail_pass_set: s.mail_pass ? '1' : '0',
+      config_ok: v.ok ? '1' : '0',
+      missing: v.missing,
+      last_month: s.mail_last_month || '',
+      last_at: s.mail_last_at || '',
+      last_status: s.mail_last_status || '',
+    },
+  });
 }));
 
+/** 只接受白名单键，顺手做范围与空值处理 */
+function pickMailPatch(body, current) {
+  const patch = {};
+  for (const k of MAIL_KEYS) {
+    if (!(k in body)) continue;
+    let v = body[k];
+    if (k === 'mail_pass') {
+      v = String(v ?? '');
+      if (!v || v === '***') continue; // 留空/掩码 = 不修改
+    }
+    if (k === 'mail_enabled' || k === 'mail_secure') v = String(v) === '1' || v === true || v === 'true' ? '1' : '0';
+    if (k === 'backup_day') v = String(Math.min(28, Math.max(1, Number(v) || 5)));
+    if (k === 'backup_hour') v = String(Math.min(23, Math.max(0, Number(v) || 0)));
+    if (k !== 'mail_pass') v = String(v ?? '').trim();
+    patch[k] = v;
+  }
+  // 首次启用：如果本月的发送日已经过了，就把本月标记为已发，避免保存后立刻收到一封
+  if (patch.mail_enabled === '1' && current.mail_enabled !== '1' && !current.mail_last_month) {
+    const day = Number(patch.backup_day ?? current.backup_day) || 5;
+    const now = bjParts();
+    if (now.d >= day) patch.mail_last_month = bjMonthKey();
+  }
+  return patch;
+}
+
 api.patch('/settings', wrap(async (req, res) => {
-  const r = setSettings(req.body || {});
-  clearFxCache(); // 汇率来源或手填数值变了，缓存必须失效
-  res.json(r);
+  const body = req.body || {};
+  const current = getSettings();
+  const patch = pickMailPatch(body, current);
+  for (const k of ['fx_source', 'fx_usd_cny', 'fx_hkd_cny']) if (k in body) patch[k] = body[k];
+  if ('updown' in body) patch.updown = body.updown === 'green' ? 'green' : 'red';
+  const r = setSettings(patch);
+  if ('fx_source' in patch || 'fx_usd_cny' in patch || 'fx_hkd_cny' in patch) clearFxCache();
+  // 保存后立刻判定一次：到点了就发，不用等下一个 10 分钟
+  const mailChanged = Object.keys(patch).some((k) => MAIL_KEYS.includes(k));
+  if (mailChanged && r.mail_enabled === '1') {
+    checkDue().catch((e) => console.error('[mail] 保存后检查失败：', e.message));
+  }
+  res.json({ ok: true });
+}));
+
+/* ---------------- 邮件备份 ---------------- */
+
+api.post('/mail/test', wrap(async (req, res) => {
+  const r = await sendBackup({ test: true, override: req.body || {} });
+  res.json({ ok: true, to: r.to, summary: r.summary, message: '测试邮件已发送，请查收（含垃圾箱）' });
+}));
+
+api.post('/backup/send', wrap(async (req, res) => {
+  const r = await sendBackup({ test: false, override: req.body || {} });
+  res.json({ ok: true, to: r.to, summary: r.summary, file: r.filename, message: '备份邮件已发送' });
+}));
+
+api.get('/backup/status', wrap(async (_req, res) => {
+  const s = getSettings();
+  const v = validateMailConfig(s);
+  res.json({
+    enabled: s.mail_enabled === '1',
+    config_ok: v.ok,
+    missing: v.missing,
+    day: Number(s.backup_day) || 5,
+    hour: Number(s.backup_hour) || 9,
+    last_month: s.mail_last_month || '',
+    last_at: s.mail_last_at || '',
+    last_status: s.mail_last_status || '',
+  });
 }));
 
 api.get('/export', wrap(async (_req, res) => {

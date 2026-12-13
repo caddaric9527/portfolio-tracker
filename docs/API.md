@@ -10,6 +10,7 @@
 - [月度记录](#月度记录)
 - [汇总](#汇总)
 - [设置](#设置)
+- [邮件备份](#邮件备份)
 - [备份导入导出](#备份导入导出)
 - [错误约定](#错误约定)
 
@@ -148,6 +149,7 @@ curl -c jar.txt -X POST http://127.0.0.1:8080/api/login \
 
 ```json
 {
+  "ui": { "updown": "red" },
   "fx": { "toCny": { "USD": 7.1, "HKD": 0.92, "CNY": 1 } },
   "summaryCurrency": "CNY",
   "summary": {
@@ -180,12 +182,81 @@ curl -c jar.txt -X POST http://127.0.0.1:8080/api/login \
 ### `GET /api/settings`
 
 ```json
-{ "fx_usd_cny": "7.10", "fx_hkd_cny": "0.92", "fx_source": "auto" }
+{
+  "updown": "red",
+  "fx_usd_cny": "7.10",
+  "fx_hkd_cny": "0.92",
+  "fx_source": "auto",
+  "mail": {
+    "mail_enabled": "1",
+    "mail_host": "smtp.qq.com",
+    "mail_port": "465",
+    "mail_secure": "1",
+    "mail_user": "you@qq.com",
+    "mail_pass": "",
+    "mail_pass_set": "1",
+    "mail_from": "",
+    "mail_to": "you@qq.com",
+    "backup_day": "5",
+    "backup_hour": "9",
+    "config_ok": "1",
+    "missing": [],
+    "last_month": "2026-11",
+    "last_at": "2026-11-29T05:09:17.000Z",
+    "last_status": "发送成功（2026-11-29）"
+  }
+}
 ```
+
+`mail_pass` **永远是空串**，只用 `mail_pass_set` 表示是否已设置。
 
 ### `PATCH /api/settings`
 
-白名单字段，仅接受 `fx_usd_cny` / `fx_hkd_cny` / `fx_source`。`fx_source=manual` 时用手填汇率，`auto` 时用 open.er-api.com 抓取结果。
+白名单字段：`fx_usd_cny` / `fx_hkd_cny` / `fx_source` / `updown`，以及 `mail_*`、`backup_day`、`backup_hour`。
+
+- `updown` 只接受 `red`（红涨绿跌，默认）或 `green`（绿涨红跌），其他值一律按 `red` 处理
+
+- `mail_pass` 传空串或 `***` 表示「不修改」，不会把已存的授权码清空
+- `backup_day` 自动收敛到 1–28，`backup_hour` 收敛到 0–23
+- 首次把 `mail_enabled` 从 `0` 改成 `1` 时，若本月发送日已过，会把本月标记为已发，避免保存后立刻收到一封
+- 保存后立即判定一次是否到点，到点则马上发送，不必等下一个 10 分钟轮询
+
+```json
+{ "ok": true }
+```
+
+## 邮件备份
+
+### `POST /api/mail/test`
+
+用当前表单值（可先不保存）发一封测试邮件。`mail_pass` 留空则沿用已存的值。
+
+```json
+// 请求
+{ "mail_host": "smtp.qq.com", "mail_port": "465", "mail_secure": "1", "mail_user": "you@qq.com", "mail_to": "you@qq.com" }
+
+// 成功
+{ "ok": true, "to": ["you@qq.com"], "summary": { "portfolios": 4, "records": 11, "from": "2026-09", "to": "2026-11" }, "message": "测试邮件已发送，请查收（含垃圾箱）" }
+
+// 配置不全（400）
+{ "error": "邮件配置不完整：缺少 SMTP 服务器、邮箱账号" }
+```
+
+### `POST /api/backup/send`
+
+立即发一封正式备份，**不占用**当月自动备份名额。
+
+```json
+{ "ok": true, "to": ["you@qq.com"], "summary": { "portfolios": 4, "records": 11, "from": "2026-09", "to": "2026-11" }, "file": "portfolio-backup-2026-11-29.json", "message": "备份邮件已发送" }
+```
+
+### `GET /api/backup/status`
+
+```json
+{ "enabled": true, "config_ok": true, "missing": [], "day": 5, "hour": 9, "last_month": "2026-11", "last_at": "2026-11-29T05:09:17.000Z", "last_status": "发送成功（2026-11-29）" }
+```
+
+调度规则：每 10 分钟按**北京时间**判断一次，`今天 ≥ backup_day` 且 `当前小时 ≥ backup_hour` 且 `last_month ≠ 本月` 时发送，成功后把 `last_month` 记为当月。因此关机错过当月会在下次启动后补发，且同月不会重复。
 
 ---
 

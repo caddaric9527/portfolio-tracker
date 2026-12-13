@@ -4,63 +4,111 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>投资组合收益统计</title>
-  <link rel="stylesheet" href="/style.css?v=20261129">
+  <script>
+    /* 配色偏好先行应用，避免首屏闪色（服务端设置加载后会再校准一次） */
+    try { if (localStorage.getItem('pf_updown') === 'green') document.documentElement.dataset.updown = 'green'; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/style.css?v=20261213b">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>投资组合收益统计</h1>
-      <span class="muted small">每月录入 · 自动汇总</span>
+      <span class="meta" id="topMeta">每月录入 · 自动汇总</span>
     </div>
+    <div class="spacer"></div>
     <div class="actions">
-      <button class="btn primary" id="btnAddRecord">＋ 录入本月数据</button>
-      <button class="btn" id="btnAddPortfolio">＋ 新增组合</button>
-      <button class="btn" id="btnShare" title="生成 1080 宽分享图">分享</button>
-      <button class="btn icon" id="btnSettings" title="设置与备份">⚙</button>
-      <button class="btn icon" id="btnLogout" title="退出登录">退出</button>
+      <button class="btn primary" id="btnAddRecord">＋ 录入本月</button>
+      <button class="btn desk-only" id="btnAddPortfolio"><span aria-hidden="true">＋</span><span class="lbl">新增组合</span></button>
+      <div class="divider" aria-hidden="true"></div>
+      <button class="btn sm ghost desk-only" id="btnUpDown" title="涨跌配色：红涨绿跌（点击切换）" aria-label="切换涨跌配色">
+        <span class="ud-dot" aria-hidden="true"></span><span id="upDownLbl">红涨绿跌</span>
+      </button>
+      <button class="btn ico ghost desk-only" id="btnShare" title="生成分享图" aria-label="生成分享图">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L8 8m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      </button>
+      <button class="btn ico ghost desk-only" id="btnSettings" title="设置与备份" aria-label="设置与备份">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      </button>
+      <button class="btn ico ghost desk-only" id="btnLogout" title="退出登录" aria-label="退出登录">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+      </button>
+      <div class="more-wrap">
+        <button class="btn ico ghost" id="btnMore" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
+        </button>
+        <div class="more-menu" id="moreMenu" role="menu" hidden>
+          <button role="menuitem" data-more="add-portfolio">＋ 新增组合</button>
+          <button role="menuitem" data-more="updown" id="moreUpDown">涨跌配色：红涨绿跌</button>
+          <button role="menuitem" data-more="share">生成分享图</button>
+          <button role="menuitem" data-more="settings">设置与备份</button>
+          <hr>
+          <button role="menuitem" class="danger-text" data-more="logout">退出登录</button>
+        </div>
+      </div>
     </div>
   </header>
 
   <main>
     <div class="fx-note" id="fxNote" hidden></div>
-    <section class="cards" id="summaryCards"></section>
 
-    <section class="panel">
+    <div class="banner" id="banner" role="status" hidden>
+      <span class="banner-main">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="bannerText"></span>
+      </span>
+      <button class="btn sm" id="btnBanner">立即录入</button>
+    </div>
+
+    <section class="kpi" id="kpiCards" aria-label="总览"></section>
+
+    <section class="panel" aria-labelledby="h-pf">
       <div class="panel-head">
-        <h2>我的组合</h2>
-        <span class="muted small" id="pfCount"></span>
+        <h2 id="h-pf">我的组合</h2>
+        <span class="meta" id="pfCount"></span>
+        <div class="right"><span class="meta" id="pfHint"></span></div>
       </div>
-      <div class="pf-list" id="pfList"></div>
+      <div id="pfList"></div>
     </section>
 
-    <section class="panel">
+    <section class="panel" aria-labelledby="h-trend">
       <div class="panel-head">
-        <h2>收益走势</h2>
-        <div class="seg" id="trendMode">
-          <button data-mode="returnPct" class="active">收益率 %</button>
-          <button data-mode="gain">收益金额</button>
-          <button data-mode="invested">累计投入 / 市值</button>
+        <h2 id="h-trend">收益走势</h2>
+        <span class="meta" id="trendMeta"></span>
+        <div class="right">
+          <div class="seg" id="trendMode" role="group" aria-label="走势指标">
+            <button data-mode="returnPct" class="active" aria-pressed="true">收益率 %</button>
+            <button data-mode="gain" aria-pressed="false">收益金额</button>
+            <button data-mode="invested" aria-pressed="false">投入 / 市值</button>
+          </div>
         </div>
       </div>
-      <div id="trendChart"></div>
-      <p class="muted small center" id="trendEmpty" hidden>录入两个月以上的数据后，这里会出现走势曲线。</p>
+      <div class="legend" id="legend"></div>
+      <div class="chart-wrap">
+        <div id="trendChart"></div>
+        <div class="tip" id="tip" role="status"></div>
+      </div>
+      <p class="muted small center" id="trendEmpty" hidden style="padding:0 20px 18px">录入两个月以上的数据后，这里会出现走势曲线。</p>
     </section>
 
-    <section class="panel">
+    <section class="panel" aria-labelledby="h-detail">
       <div class="panel-head">
-        <h2>月度明细</h2>
-        <div class="muted small" id="detailHint"></div>
+        <h2 id="h-detail">月度明细</h2>
+        <span class="meta" id="detailHint"></span>
+        <div class="right">
+          <button class="btn sm ghost" id="btnCsv">导出 CSV</button>
+        </div>
       </div>
-      <div class="table-wrap">
+      <div class="tbl-wrap">
         <table id="detailTable">
           <thead>
             <tr>
-              <th>月份</th><th>组合</th>
+              <th>组合</th>
               <th class="num">投入本金</th><th class="num">当前市值</th>
               <th class="num">收益金额</th><th class="num">收益率</th>
               <th class="num">本月投入</th><th class="num">本月盈亏</th>
-              <th>备注</th><th class="num">操作</th>
+              <th>备注</th><th class="num"><span class="sr">操作</span></th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -72,7 +120,7 @@
   <!-- 组合表单 -->
   <div class="modal" id="modalPortfolio">
     <div class="modal-box">
-      <div class="modal-head"><h3 id="pfModalTitle">新增组合</h3><button class="btn icon" data-close>✕</button></div>
+      <div class="modal-head"><h3 id="pfModalTitle">新增组合</h3><button class="btn ico ghost" data-close aria-label="关闭">✕</button></div>
       <form id="formPortfolio" class="form-grid">
         <input type="hidden" name="id">
         <label>组合名称<input type="text" name="name" maxlength="60" required placeholder="如：稳健核心+科技成长"></label>
@@ -96,7 +144,7 @@
   <!-- 月度录入 -->
   <div class="modal" id="modalRecord">
     <div class="modal-box">
-      <div class="modal-head"><h3>录入月度数据</h3><button class="btn icon" data-close>✕</button></div>
+      <div class="modal-head"><h3>录入月度数据</h3><button class="btn ico ghost" data-close aria-label="关闭">✕</button></div>
       <form id="formRecord" class="form-grid">
         <input type="hidden" name="recordId">
         <label>组合<select name="portfolioId" id="recPortfolio" required></select></label>
@@ -117,8 +165,8 @@
 
   <!-- 设置 -->
   <div class="modal" id="modalSettings">
-    <div class="modal-box">
-      <div class="modal-head"><h3>设置与备份</h3><button class="btn icon" data-close>✕</button></div>
+    <div class="modal-box wide">
+      <div class="modal-head"><h3>设置与备份</h3><button class="btn ico ghost" data-close aria-label="关闭">✕</button></div>
       <form id="formSettings" class="form-grid">
         <label>汇率来源
           <select name="fx_source">
@@ -131,6 +179,44 @@
           <label>港元→人民币<input type="number" step="any" min="0" name="fx_hkd_cny"></label>
         </div>
         <p class="muted small">组合全为同一币种时汇总直接用该币种；跨币种时折人民币合计。手动模式下用上面填的汇率。</p>
+
+        <div class="settings-sep"><span>每月自动备份到邮箱</span></div>
+        <label class="check-row">
+          <input type="checkbox" name="mail_enabled" value="1">
+          <span>启用每月自动发送（邮件内含完整 JSON 备份附件）</span>
+        </label>
+        <div class="two-col">
+          <label>SMTP 服务器<input name="mail_host" placeholder="smtp.qq.com" autocomplete="off"></label>
+          <label>端口<input type="number" min="1" max="65535" name="mail_port" placeholder="465"></label>
+        </div>
+        <label>加密方式
+          <select name="mail_secure">
+            <option value="1">SSL/TLS（常用 465，推荐）</option>
+            <option value="0">STARTTLS / 明文（常用 587、25）</option>
+          </select>
+        </label>
+        <div class="two-col">
+          <label>发件邮箱<input name="mail_user" placeholder="你的邮箱地址" autocomplete="off"></label>
+          <label>密码 / 授权码<input type="password" name="mail_pass" placeholder="留空表示不修改" autocomplete="new-password"></label>
+        </div>
+        <div class="two-col">
+          <label>收件邮箱<input name="mail_to" placeholder="可多个，用逗号分隔" autocomplete="off"></label>
+          <label>发件人（可选）<input name="mail_from" placeholder="默认同发件邮箱" autocomplete="off"></label>
+        </div>
+        <div class="two-col">
+          <label>每月几号发送<input type="number" min="1" max="28" name="backup_day" placeholder="5"></label>
+          <label>几点后发送<input type="number" min="0" max="23" name="backup_hour" placeholder="9"></label>
+        </div>
+        <p class="muted small">
+          QQ / 163 邮箱要在网页端开启 SMTP 并生成「授权码」，直接填登录密码会认证失败。
+          错过当月日期（例如机器关机）会在下次启动后补发。
+        </p>
+        <div class="mail-actions">
+          <button type="button" class="btn" id="btnMailTest">发送测试邮件</button>
+          <button type="button" class="btn" id="btnBackupNow">立即备份一次</button>
+          <span class="mail-status" id="mailStatus"></span>
+        </div>
+
         <div class="modal-foot">
           <button type="button" class="btn" data-close>取消</button>
           <button type="submit" class="btn primary">保存设置</button>
@@ -147,7 +233,7 @@
   <!-- 分享图 -->
   <div class="modal" id="modalShare">
     <div class="modal-box" style="max-width:560px">
-      <div class="modal-head"><h3>分享图片</h3><button class="btn icon" data-close>✕</button></div>
+      <div class="modal-head"><h3>分享图片</h3><button class="btn ico ghost" data-close aria-label="关闭">✕</button></div>
       <div class="share-preview"><img id="shareImg" alt="分享图预览"></div>
       <p class="muted small" id="shareMeta"></p>
       <div class="modal-foot">
@@ -158,6 +244,6 @@
   </div>
 
   <div id="toast"></div>
-  <script src="/app.js?v=20261129"></script>
+  <script src="/app.js?v=20261213b"></script>
 </body>
 </html>

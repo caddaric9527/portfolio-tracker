@@ -82,6 +82,26 @@ jobs:
 
           echo "→ 汇总数值"
           curl -sf -b jar.txt http://127.0.0.1:8099/api/overview | grep -q '"returnPct":20'
+
+          echo "→ 邮件配置默认未就绪，且密码不回传"
+          curl -sf -b jar.txt http://127.0.0.1:8099/api/settings \
+            | grep -q '"config_ok":"0"'
+          curl -sf -b jar.txt http://127.0.0.1:8099/api/settings \
+            | grep -q '"mail_pass":""'
+
+          echo "→ 配置不全时发测试邮件应 400 而不是崩"
+          code=$(curl -s -b jar.txt -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8099/api/mail/test \
+            -H 'Content-Type: application/json' -d '{}')
+          [ "$code" = "400" ] || { echo "期望 400，实际 $code"; exit 1; }
+
+          echo "→ 邮件配置写入后 config_ok 变 1，授权码留空不覆盖"
+          curl -sf -b jar.txt -X PATCH http://127.0.0.1:8099/api/settings \
+            -H 'Content-Type: application/json' \
+            -d '{"mail_host":"smtp.example.com","mail_user":"a@example.com","mail_pass":"secret","mail_to":"b@example.com"}' >/dev/null
+          curl -sf -b jar.txt http://127.0.0.1:8099/api/settings | grep -q '"config_ok":"1"'
+          curl -sf -b jar.txt -X PATCH http://127.0.0.1:8099/api/settings \
+            -H 'Content-Type: application/json' -d '{"mail_pass":""}' >/dev/null
+          curl -sf -b jar.txt http://127.0.0.1:8099/api/settings | grep -q '"mail_pass_set":"1"'
           echo "全部通过"
 
   docker:

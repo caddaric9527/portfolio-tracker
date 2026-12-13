@@ -43,6 +43,7 @@ month_records
 
 settings（key-value）
   fx_usd_cny  fx_hkd_cny  fx_source
+  updown（red / green）
 ```
 
 设计取舍：
@@ -113,6 +114,33 @@ token   = payload + "." + HMAC-SHA256(payload, secret)
 | 汇率（失败回落） | 只缓存 10 分钟 | 网络恢复后能自动重试，又不会每个请求都白等 8 秒超时 |
 
 `fetchFx()` 返回 `{ rates, source, error, fetchedAt }`，`source` 为 `live` / `manual` / `fallback`，前端据此渲染提示条。`PATCH /settings` 会调用 `clearFxCache()`，避免「改了汇率设置要等 6 小时」。
+
+## 邮件备份调度
+
+不用 cron、不用额外容器，调度器就是启动时挂的一个 `setInterval`：
+
+```
+启动后 60s  ──→ checkDue()      ← 补发：关机错过当月的场景
+每 10 分钟 ──→ checkDue()
+                 ├─ mail_enabled ≠ 1        → 跳过
+                 ├─ 配置不全                → 跳过（UI 会显示缺什么）
+                 ├─ 今天 < backup_day       → 跳过
+                 ├─ 今天 = day 且 小时 < hour → 跳过
+                 ├─ last_month = 本月        → 跳过
+                 └─ 否则 sendBackup(markMonth=true) → last_month 记当月
+```
+
+要点：
+
+| 设计 | 原因 |
+|---|---|
+| 按**北京时间**判定（`Intl` + `timeZone: Asia/Shanghai`） | 容器默认 UTC，直接用 `new Date()` 会在早上 9 点差 8 小时的时点触发 |
+| 记「已发月份」而不是「last run 时间」 | 幂等：重启、多次轮询、改配置都不会重复发送 |
+| 只有日程发送才写 `last_month` | 「立即备份一次」是临时动作，不该顶掉当月的自动备份 |
+| 发送中加 `sending` 互斥 | 手动点击与定时器可能撞车，避免一次导出发两封 |
+| 密码只进不出 | `GET /settings` 永远回传空串 + `mail_pass_set`，前端留空表示不修改 |
+
+传输层是 `nodemailer`（唯一新增依赖，纯 JS，不需要编译）。`mail_secure=1` 走 465 隐式 TLS，`0` 走 587/25 并允许服务端升级 STARTTLS。
 
 ## 部署拓扑
 

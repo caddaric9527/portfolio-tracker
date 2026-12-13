@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { api } from './routes.js';
 import { authRouter, requireAuthApi, requireAuthPage, authStatus } from './auth.js';
+import { startMailScheduler } from './backup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -55,4 +56,5 @@ app.listen(PORT, '0.0.0.0', () => {
   } else {
     console.warn('警告：未设置 AUTH_PASSWORD，网站处于无密码状态，任何能访问该端口的人都能看到数据');
   }
+  startMailScheduler();
 });

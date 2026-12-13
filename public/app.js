@@ -98,10 +98,19 @@ function confirmTyping({ title, text, keyword = '确认', okText = '确定执行
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isNum = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
-const money = (v, cur = 'CNY', d = 2) => (isNum(v) ? SYM[cur] + Number(v).toLocaleString('zh-CN', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
-const pct = (v) => (isNum(v) ? (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%' : '—');
+/* 负号统一用 U+2212，数字与货币符号对齐（ticks 版式） */
+const MINUS = '\u2212';
+const num = (v, d = 2) => Math.abs(Number(v)).toLocaleString('zh-CN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = (v, cur = 'CNY', d = 2) => (isNum(v) ? (Number(v) < 0 ? MINUS : '') + SYM[cur] + num(v, d) : '—');
+const pct = (v) => (isNum(v) ? (Number(v) < 0 ? MINUS : '+') + Math.abs(Number(v)).toFixed(2) + '%' : '—');
 const cls = (v) => (!isNum(v) || Math.abs(Number(v)) < 1e-9 ? 'flat' : Number(v) > 0 ? 'up' : 'down');
-const signed = (v, cur = 'CNY', d = 2) => (isNum(v) ? (Number(v) > 0 ? '+' : '') + money(v, cur, d) : '—');
+const signed = (v, cur = 'CNY', d = 2) => (isNum(v) ? (Number(v) < 0 ? MINUS : '+') + SYM[cur] + num(v, d) : '—');
+/* 图上轴标签：万为单位，负号统一 */
+const axisMoney = (v) => {
+  const a = Math.abs(Number(v));
+  const body = a >= 10000 ? (a / 10000).toFixed(1) + '万' : Math.round(a).toLocaleString('zh-CN');
+  return (Number(v) < 0 ? MINUS : '') + '¥' + body;
+};
 
 /* ---------------- 汇率来源提示 ---------------- */
 function renderFxNote() {
@@ -133,54 +142,104 @@ function renderFxNote() {
   el.innerHTML = `<span class="dot">${m.icon}</span><span>${m.text}${tip}</span>`;
 }
 
-/* ---------------- 汇总卡片 ---------------- */
+/* ---------------- 迷你折线（KPI 主卡） ---------------- */
+function heroSpark() {
+  const vals = (state.overview.trend || []).map((t) => t.returnPct).filter(isNum).slice(-8);
+  if (vals.length < 2) return '';
+  const W = 120, H = 34, P = 4;
+  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  const X = (i) => P + (i / (vals.length - 1)) * (W - P * 2);
+  const Y = (v) => H - P - ((v - min) / span) * (H - P * 2);
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const stroke = vals[vals.length - 1] >= vals[0] ? 'var(--gain)' : 'var(--loss)';
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${X(vals.length - 1).toFixed(1)}" cy="${Y(vals[vals.length - 1]).toFixed(1)}" r="2.8" fill="${stroke}"/>
+  </svg>`;
+}
+
+/* ---------------- 状态横幅：把「待录入」收敛到一处 ---------------- */
+function renderBanner() {
+  const o = state.overview;
+  const el = $('#banner');
+  const txt = $('#bannerText');
+  if (!o || !el) return;
+  const s = o.summary;
+  const month = s.currentMonth;
+  const all = o.portfolios || [];
+  const pending = all.filter((p) => !p.history.some((r) => r.month === month));
+
+  if (!all.length) {
+    txt.innerHTML = '<b>还没有组合</b><span class="sep">·</span>先创建第一个组合，再按月录入快照。';
+    el.hidden = false;
+    return;
+  }
+  if (!pending.length) {
+    el.hidden = true;
+    return;
+  }
+  txt.innerHTML = `<b>${esc(month)} 尚未录入</b><span class="sep">·</span>${pending.length} 个组合在等本月快照，录完后走势会自动续上。`;
+  el.hidden = false;
+}
+
+/* ---------------- 汇总 KPI：一主三次 ---------------- */
 function renderSummary() {
-  const s = state.overview.summary;
+  const o = state.overview;
+  const s = o.summary;
   const cur = s.currency;
-  const cards = [
-    {
-      label: `累计投入本金（${cur}）`,
-      value: money(s.invested, cur),
-      sub: `${s.portfolioCount} 个组合 · 已录 ${s.recordedPortfolios} 个`,
-    },
-    {
-      label: `当前市值（${cur}）`,
-      value: money(s.value, cur),
-      sub: `本月投入 ${signed(s.monthInvested, cur)}`,
-    },
-    {
-      label: '累计收益',
-      value: `<span class="${cls(s.gain)}">${signed(s.gain, cur)}</span>`,
-      sub: `本月盈亏 <span class="${cls(s.monthPnl)}">${signed(s.monthPnl, cur)}</span>`,
-    },
-    {
-      label: '总收益率',
-      value: `<span class="${cls(s.returnPct)}">${pct(s.returnPct)}</span>`,
-      sub: `截至 ${esc(s.currentMonth)}`,
-    },
-  ];
-  $('#summaryCards').innerHTML = cards
-    .map((c) => `<div class="card"><div class="label">${c.label}</div><div class="value">${c.value}</div><div class="sub">${c.sub}</div></div>`)
-    .join('');
+  const months = new Set((o.portfolios || []).flatMap((p) => p.history.map((r) => r.month))).size;
+  const lastTrend = (o.trend || []).slice(-2);
+  const prev = lastTrend.length > 1 ? lastTrend[0].returnPct : null;
+
+  $('#kpiCards').innerHTML = `
+    <div class="kpi-card hero">
+      <div class="kpi-label">总收益率</div>
+      <div class="kpi-value ${cls(s.returnPct)}">${pct(s.returnPct)}</div>
+      <div class="hero-foot">
+        <span class="kpi-sub">累计收益 <b class="${cls(s.gain)}">${signed(s.gain, cur)}</b>${
+          isNum(prev) ? ` <span class="muted">· 上期 ${pct(prev)}</span>` : ''
+        }</span>
+        ${heroSpark()}
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">当前市值</div>
+      <div class="kpi-value">${money(s.value, cur)}</div>
+      <div class="kpi-sub">较投入 <span class="${cls(s.returnPct)}">${pct(s.returnPct)}</span></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">累计投入</div>
+      <div class="kpi-value">${money(s.invested, cur)}</div>
+      <div class="kpi-sub">${s.portfolioCount} 个组合 · 已录 ${s.recordedPortfolios} 个 · ${months} 期</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">本月盈亏</div>
+      <div class="kpi-value ${cls(s.monthPnl)}">${signed(s.monthPnl, cur)}</div>
+      <div class="kpi-sub">本月投入 <b>${money(s.monthInvested, cur)}</b></div>
+    </div>`;
+
+  const meta = $('#topMeta');
+  if (meta) meta.textContent = `数据截至 ${s.currentMonth}`;
+  const hint = $('#pfHint');
+  if (hint) hint.textContent = `组合按各自币种显示；汇总折${cur === 'CNY' ? '人民币' : cur}计价`;
+
+  renderBanner();
   renderFxNote();
 }
 
 /* ---------------- 组合卡片 ---------------- */
-function sparkline(history, cur) {
+function sparkline(history) {
   const pts = history.map((r) => r.returnPct).filter(isNum);
-  const W = 130, H = 44, P = 4;
-  if (pts.length < 2) return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" font-size="10" fill="#9aa4b2">数据不足</text></svg>`;
-  const min = Math.min(...pts, 0), max = Math.max(...pts, 0);
-  const span = max - min || 1;
-  const xy = (v, i) => [P + (i / (pts.length - 1)) * (W - 2 * P), H - P - ((v - min) / span) * (H - 2 * P)];
-  const path = pts.map((v, i) => xy(v, i).map((n) => n.toFixed(1)).join(',')).join(' ');
-  const zeroY = xy(0, 0)[1];
-  const last = pts[pts.length - 1];
-  const [lx, ly] = xy(last, pts.length - 1);
-  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-    <line x1="${P}" y1="${zeroY}" x2="${W - P}" y2="${zeroY}" stroke="#d7dde6" stroke-dasharray="3 3"/>
-    <polyline points="${path}" fill="none" stroke="${last >= 0 ? '#0d9457' : '#d92f2f'}" stroke-width="2" stroke-linejoin="round"/>
-    <circle cx="${lx}" cy="${ly}" r="3" fill="${last >= 0 ? '#0d9457' : '#d92f2f'}"/>
+  const W = 124, H = 30, P = 3;
+  if (pts.length < 2) return '<span class="muted" style="font-size:11px">数据不足</span>';
+  const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+  const X = (i) => P + (i / (pts.length - 1)) * (W - P * 2);
+  const Y = (v) => H - P - ((v - min) / span) * (H - P * 2);
+  const d = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const stroke = pts[pts.length - 1] >= 0 ? 'var(--gain)' : 'var(--loss)';
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <path d="${d}" fill="none" stroke="${stroke}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${X(pts.length - 1).toFixed(1)}" cy="${Y(pts[pts.length - 1]).toFixed(1)}" r="2.6" fill="${stroke}"/>
   </svg>`;
 }
 
@@ -197,8 +256,10 @@ function historyTable(pf) {
       <td class="num ${cls(r.monthPnl)}">${isNum(r.monthPnl) ? signed(r.monthPnl, cur) : '—'}</td>
       <td><span class="note">${esc(r.note || '')}</span></td>
       <td class="num">
-        <button class="btn small" data-edit-rec="${r.id}" data-pf="${pf.id}">编辑</button>
-        <button class="btn small danger" data-del-rec="${r.id}">删除</button>
+        <div class="row-act">
+          <button class="btn sm ghost" data-edit-rec="${r.id}" data-pf="${pf.id}">编辑</button>
+          <button class="btn sm ghost danger-text" data-del-rec="${r.id}">删除</button>
+        </div>
       </td>
     </tr>`).join('');
   return `
@@ -210,7 +271,7 @@ function historyTable(pf) {
             <th class="num">收益金额</th><th class="num">收益率</th>
             <th class="num">本月投入</th><th class="num">本月盈亏</th><th>备注</th><th class="num">操作</th>
           </tr></thead>
-          <tbody>${rows || '<tr><td colspan="9" class="muted center">还没有录入数据</td></tr>'}</tbody>
+          <tbody>${rows || '<tr><td colspan="9" class="empty-note">还没有录入数据</td></tr>'}</tbody>
         </table>
       </div>
     </div>`;
@@ -220,7 +281,7 @@ function renderPortfolios() {
   const items = state.overview.portfolios;
   $('#pfCount').textContent = items.length ? `${items.length} 个组合` : '';
   if (!items.length) {
-    $('#pfList').innerHTML = '<p class="muted center">还没有组合，点右上角「＋ 新增组合」创建第一个。</p>';
+    $('#pfList').innerHTML = '<p class="empty-note">还没有组合，点右上角「＋ 新增组合」创建第一个。</p>';
     return;
   }
   const curMonth = state.overview.summary.currentMonth;
@@ -230,32 +291,34 @@ function renderPortfolios() {
     const recordedThisMonth = pf.history.some((r) => r.month === curMonth);
     const metrics = l
       ? `
-      <div class="metric"><span class="metric-label">投入本金（${esc(l.month)}）</span><span class="metric-value">${money(l.invested, cur)}</span></div>
-      <div class="metric"><span class="metric-label">当前市值</span><span class="metric-value">${money(l.value, cur)}</span></div>
-      <div class="metric"><span class="metric-label">收益金额</span><span class="metric-value ${cls(l.gain)}">${signed(l.gain, cur)}</span></div>
-      <div class="metric"><span class="metric-label">收益率</span><span class="metric-value ${cls(l.returnPct)}">${pct(l.returnPct)}</span></div>
-      <div class="metric"><span class="metric-label">本月盈亏</span><span class="metric-value ${cls(l.monthPnl)}">${isNum(l.monthPnl) ? signed(l.monthPnl, cur) : '—'}</span><span class="metric-sub">本月投入 ${isNum(l.monthInvested) ? money(l.monthInvested, cur) : '—'}</span></div>`
-      : `<div class="metric" style="grid-column:1/-1"><span class="metric-label">尚无数据</span><span class="metric-value muted">—</span><span class="metric-sub">点下方「录入本月数据」开始记录</span></div>`;
+      <div class="m"><span class="m-label">投入本金（${esc(l.month)}）</span><span class="m-value">${money(l.invested, cur)}</span></div>
+      <div class="m"><span class="m-label">当前市值</span><span class="m-value">${money(l.value, cur)}</span></div>
+      <div class="m"><span class="m-label">累计收益</span><span class="m-value ${cls(l.gain)}">${signed(l.gain, cur)}</span><span class="m-sub">收益率 <b class="${cls(l.returnPct)}">${pct(l.returnPct)}</b></span></div>
+      <div class="m"><span class="m-label">本月盈亏</span><span class="m-value ${cls(l.monthPnl)}">${isNum(l.monthPnl) ? signed(l.monthPnl, cur) : '—'}</span><span class="m-sub">本月投入 <b>${isNum(l.monthInvested) ? money(l.monthInvested, cur) : '—'}</b></span></div>`
+      : `<div class="m" style="grid-column:1/-1"><span class="m-label">尚无数据</span><span class="m-value muted">—</span><span class="m-sub">点下方「录入 / 更新本月」开始记录</span></div>`;
+    const plan = pf.dca_plan || pf.dcaPlan || '';
     return `
-    <div class="pf-card" data-pf="${pf.id}">
+    <div class="pf pf-card" data-pf="${pf.id}">
       <div class="pf-head">
         <div class="pf-title">
-          <span class="name">${esc(pf.name)}</span>
-          <span class="tag cur">${SYM[cur]}</span>
-          <span class="alloc">${esc(pf.allocation || '')}</span>
+          <span class="pf-name">${esc(pf.name)}</span>
+          <span class="pill" title="计价币种 ${esc(cur)}">${esc(cur)}</span>
+          <span class="pf-alloc">${esc(pf.allocation || '')}</span>
         </div>
-        ${recordedThisMonth ? '<span class="tag">本月已录 ✓</span>' : `<span class="missed">${esc(curMonth)} 待录入</span>`}
+        ${recordedThisMonth
+          ? '<div class="pf-status done"><span class="dot"></span>本月已录</div>'
+          : `<div class="pf-status"><span class="dot"></span>${esc(curMonth)} 待录入</div>`}
       </div>
-      <div class="pf-plan">定投方案：${esc(pf.dca_plan || pf.dcaPlan || '未设置')}</div>
+      ${plan ? `<div class="pf-plan"><span>定投方案</span><span>${esc(plan)}</span></div>` : ''}
       <div class="pf-body">
         <div class="pf-metrics">${metrics}</div>
-        <div class="pf-spark"><span class="metric-label">收益率走势</span>${sparkline(pf.history, cur)}</div>
+        <div class="pf-spark"><span class="m-label">收益率走势</span>${sparkline(pf.history)}</div>
       </div>
       <div class="pf-foot">
-        <button class="btn small primary" data-rec="${pf.id}">录入 / 更新本月</button>
-        <button class="btn small" data-toggle-his="${pf.id}">${state.expanded.has(pf.id) ? '收起历史' : `历史（${pf.recordCount} 个月）`}</button>
-        <button class="btn small" data-edit-pf="${pf.id}">编辑组合</button>
-        <button class="btn small danger" data-del-pf="${pf.id}">删除</button>
+        <button class="btn sm primary" data-rec="${pf.id}">录入 / 更新本月</button>
+        <button class="btn sm" data-toggle-his="${pf.id}">${state.expanded.has(pf.id) ? '收起历史' : `历史（${pf.recordCount} 个月）`}</button>
+        <button class="btn sm ghost" data-edit-pf="${pf.id}">编辑</button>
+        <button class="btn sm ghost danger-text" data-del-pf="${pf.id}">删除</button>
       </div>
       ${state.expanded.has(pf.id) ? historyTable(pf) : ''}
     </div>`;
@@ -263,107 +326,186 @@ function renderPortfolios() {
 }
 
 /* ---------------- 走势图 ---------------- */
+function niceTicks(min, max, count) {
+  const span = max - min || 1;
+  const raw = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const out = [];
+  for (let v = lo; v <= hi + step * 0.5; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
 function renderTrend() {
-  const trend = state.overview.trend;
+  const trend = state.overview.trend || [];
   const mode = state.trendMode;
+  const cur = state.overview.summaryCurrency;
+  const box = $('#trendChart');
+  const legend = $('#legend');
+  const meta = $('#trendMeta');
   const empty = $('#trendEmpty');
+
+  if (!trend.length) {
+    box.innerHTML = '';
+    legend.innerHTML = '';
+    if (meta) meta.textContent = '';
+    empty.hidden = false;
+    return;
+  }
+  if (meta) meta.textContent = trend.length > 1 ? `${trend[0].month} — ${trend[trend.length - 1].month}` : trend[0].month;
+
   if (trend.length < 2) {
-    $('#trendChart').innerHTML = '';
-    empty.hidden = trend.length !== 0;
-    if (trend.length === 1) $('#trendChart').innerHTML = `<p class="muted center">已录 ${esc(trend[0].month)}：投入 ${money(trend[0].invested, state.overview.summaryCurrency)} · 市值 ${money(trend[0].value, state.overview.summaryCurrency)} · 收益 <span class="${cls(trend[0].gain)}">${signed(trend[0].gain, state.overview.summaryCurrency)}（${pct(trend[0].returnPct)}）</span></p>`;
+    const t = trend[0];
+    empty.hidden = true;
+    legend.innerHTML = '';
+    box.innerHTML = `<p class="empty-note">已录 ${esc(t.month)}：投入 ${money(t.invested, cur)} · 市值 ${money(t.value, cur)} ·
+      收益 <span class="${cls(t.gain)}">${signed(t.gain, cur)}（${pct(t.returnPct)}）</span>　再录一个月即可看到走势</p>`;
     return;
   }
   empty.hidden = true;
 
-  const W = 1040, H = 300, PL = 70, PR = 20, PT = 18, PB = 34;
-  const iw = W - PL - PR, ih = H - PT - PB;
-  const cur = state.overview.summaryCurrency;
-  const series = [];
+  const W = 900, H = 240, CB = { l: 62, r: 18, t: 14, b: 28 };
+  const iw = W - CB.l - CB.r, ih = H - CB.t - CB.b;
+
+  let series, ticks, yMin, yMax;
   if (mode === 'invested') {
-    series.push({ key: 'value', label: '当前市值', color: '#2e6be6', dash: '' });
-    series.push({ key: 'invested', label: '累计投入', color: '#98a4b5', dash: '5 4' });
+    const vals = [...trend.map((d) => d.invested), ...trend.map((d) => d.value)].filter(isNum);
+    ticks = niceTicks(Math.min(...vals), Math.max(...vals), 4);
+    series = [
+      { k: '当前市值', cls: 'chart-1', key: 'value', fill: false },
+      { k: '累计投入', cls: 'chart-2', key: 'invested', dash: true },
+    ];
   } else {
-    series.push({ key: mode, label: mode === 'gain' ? '收益金额' : '收益率 %', color: '#e0a028', dash: '' });
+    const key = mode === 'gain' ? 'gain' : 'returnPct';
+    const vals = trend.map((d) => d[key]).filter(isNum);
+    ticks = niceTicks(Math.min(0, ...vals), Math.max(0, ...vals), 4);
+    series = [{ k: mode === 'gain' ? '累计收益' : '收益率', cls: 'chart-1', key, fill: true }];
   }
+  yMin = ticks[0];
+  yMax = ticks[ticks.length - 1];
 
-  const vals = trend.flatMap((t) => series.map((s) => t[s.key])).filter(isNum);
-  let min = Math.min(...vals, mode === 'invested' ? Infinity : 0);
-  let max = Math.max(...vals);
-  if (!Number.isFinite(min)) min = 0;
-  if (max === min) { max += 1; min -= 1; }
-  const pad = (max - min) * 0.08;
-  if (mode !== 'invested') { min = Math.min(min - pad, 0); max = max + pad; } else { min -= pad; max += pad; }
+  const X = (i) => CB.l + (trend.length === 1 ? iw / 2 : (i / (trend.length - 1)) * iw);
+  const Y = (v) => CB.t + ih - ((v - yMin) / (yMax - yMin || 1)) * ih;
+  const axis = (v) => (mode === 'returnPct' ? `${v < 0 ? MINUS : v > 0 ? '+' : ''}${Math.abs(v).toFixed(1)}%` : axisMoney(v));
 
-  const X = (i) => PL + (trend.length === 1 ? iw / 2 : (i / (trend.length - 1)) * iw);
-  const Y = (v) => PT + ih - ((v - min) / (max - min)) * ih;
-  const fmt = (v) => (mode === 'returnPct' ? v.toFixed(1) + '%' : Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + 'w' : Math.round(v));
-
-  // 网格 + Y 轴
-  const ticks = 5;
-  let grid = '';
-  for (let i = 0; i <= ticks; i++) {
-    const v = min + ((max - min) * i) / ticks;
-    const y = Y(v);
-    grid += `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#eef1f5"/>
-             <text x="${PL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#8a94a5">${fmt(v)}</text>`;
-  }
-  // X 轴标签（最多 12 个）
-  const step = Math.ceil(trend.length / 12);
-  let xlabels = '';
-  trend.forEach((t, i) => {
-    if (i % step === 0 || i === trend.length - 1) {
-      xlabels += `<text x="${X(i)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="#8a94a5">${t.month.slice(2)}</text>`;
-    }
+  let s = '';
+  ticks.forEach((t) => {
+    const y = Y(t);
+    const zero = Math.abs(t) < 1e-9;
+    s += `<line x1="${CB.l}" x2="${W - CB.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"
+      stroke="${zero ? 'var(--chart-zero)' : 'var(--chart-grid)'}" stroke-width="1" ${zero ? 'stroke-dasharray="5 4"' : ''}/>`;
+    s += `<text x="${CB.l - 10}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="11"
+      fill="${zero ? 'var(--text-2)' : 'var(--chart-axis)'}" font-weight="${zero ? 600 : 400}">${axis(t)}</text>`;
   });
 
-  let lines = '';
-  for (const s of series) {
-    const path = trend.map((t, i) => (isNum(t[s.key]) ? `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(t[s.key]).toFixed(1)}` : '')).join(' ');
-    const dots = trend.map((t, i) => (isNum(t[s.key]) ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(t[s.key]).toFixed(1)}" r="3.2" fill="${s.color}"><title>${t.month} ${fmt(t[s.key])}</title></circle>` : '')).join('');
-    lines += `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="2.2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round"/>${dots}`;
-  }
+  // x 轴：首尾贴边，中间按步长抽稀
+  const step = Math.max(1, Math.ceil(trend.length / 10));
+  trend.forEach((d, i) => {
+    const last = i === trend.length - 1;
+    if (!(i % step === 0 || last)) return;
+    const anchor = i === 0 ? 'start' : last ? 'end' : 'middle';
+    const x = i === 0 ? CB.l : last ? W - CB.r : X(i);
+    s += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" font-size="11" fill="var(--chart-axis)">${d.month}</text>`;
+  });
 
-  const legend = series.map((s) => `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:14px"><span style="width:14px;height:3px;background:${s.color};border-radius:2px"></span>${s.label}</span>`).join('');
+  series.forEach((se) => {
+    const pts = trend.map((d, i) => (isNum(d[se.key]) ? [i, Number(d[se.key])] : null)).filter(Boolean);
+    if (!pts.length) return;
+    const d = pts.map(([i, v], j) => `${j ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+    s += `<path d="${d}" fill="none" stroke="var(--${se.cls})" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${se.dash ? 'stroke-dasharray="6 5"' : ''}/>`;
+    if (se.fill) {
+      const baseY = Y(Math.max(yMin, 0)).toFixed(1);
+      s += `<path d="${d} L${X(pts[pts.length - 1][0]).toFixed(1)},${baseY} L${X(pts[0][0]).toFixed(1)},${baseY} Z" fill="var(--chart-1)" opacity=".07"/>`;
+    }
+    pts.forEach(([i, v]) => {
+      s += `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.4" fill="#fff" stroke="var(--${se.cls})" stroke-width="2"/>`;
+    });
+  });
 
-  $('#trendChart').innerHTML = `
-    <div style="margin-bottom:6px">${legend}<span class="muted small">（${cur}${cur === 'CNY' ? '' : ' 计价'}）</span></div>
-    <svg viewBox="0 0 ${W} ${H}">
-      ${grid}${xlabels}
-      <line x1="${PL}" y1="${PT + ih}" x2="${W - PR}" y2="${PT + ih}" stroke="#cfd6df"/>
-      ${mode !== 'invested' ? `<line x1="${PL}" y1="${Y(0)}" x2="${W - PR}" y2="${Y(0)}" stroke="#d7dde6" stroke-dasharray="4 4"/>` : ''}
-      ${lines}
-    </svg>`;
+  trend.forEach((d, i) => {
+    s += `<rect class="hit" data-i="${i}" x="${(X(i) - iw / (trend.length * 2)).toFixed(1)}" y="${CB.t}"
+      width="${(iw / trend.length).toFixed(1)}" height="${ih}" fill="transparent" style="cursor:crosshair"/>`;
+  });
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="收益走势图">${s}</svg>`;
+
+  legend.innerHTML =
+    series
+      .map((se) => `<span><i class="${se.dash ? 'dash' : ''}" style="${se.dash ? '' : `background:var(--${se.cls})`}"></i>${se.k}</span>`)
+      .join('') +
+    `<span style="margin-left:auto" class="muted">单位：${mode === 'returnPct' ? '%' : cur}</span>`;
+
+  // 悬浮提示
+  const tip = $('#tip');
+  const wrap = box.parentElement;
+  box.querySelectorAll('.hit').forEach((r) => {
+    r.addEventListener('mousemove', (e) => {
+      const d = trend[+r.dataset.i];
+      tip.innerHTML = `<div class="t">${esc(d.month)}</div>
+        <div class="r"><span>收益率</span><b class="${cls(d.returnPct)}">${pct(d.returnPct)}</b></div>
+        <div class="r"><span>累计收益</span><b class="${cls(d.gain)}">${signed(d.gain, cur)}</b></div>
+        <div class="r"><span>市值 / 投入</span><b>${money(d.value, cur)} / ${money(d.invested, cur)}</b></div>`;
+      const bx = wrap.getBoundingClientRect();
+      tip.style.left = Math.min(Math.max(e.clientX - bx.left, 90), bx.width - 90) + 'px';
+      tip.style.top = e.clientY - bx.top + 'px';
+      tip.classList.add('on');
+    });
+    r.addEventListener('mouseleave', () => tip.classList.remove('on'));
+  });
 }
 
-/* ---------------- 月度明细表 ---------------- */
+/* ---------------- 月度明细表（按月分组 + 小计） ---------------- */
 function renderDetail() {
-  const items = state.overview.portfolios;
-  const rows = [];
-  for (const pf of items) {
-    for (const r of [...pf.history].reverse()) {
-      rows.push({ pf, r });
+  const o = state.overview;
+  const cur = o.summaryCurrency;
+  const trendByMonth = Object.fromEntries((o.trend || []).map((t) => [t.month, t]));
+  const byMonth = new Map();
+  for (const pf of o.portfolios) {
+    for (const r of pf.history) {
+      if (!byMonth.has(r.month)) byMonth.set(r.month, []);
+      byMonth.get(r.month).push({ pf, r });
     }
   }
-  rows.sort((a, b) => b.r.month.localeCompare(a.r.month) || a.pf.id - b.pf.id);
-  $('#detailHint').textContent = rows.length ? `共 ${rows.length} 条记录` : '';
-  $('#detailTable tbody').innerHTML = rows.length
-    ? rows.map(({ pf, r }) => `
-      <tr>
-        <td>${esc(r.month)}</td>
-        <td>${esc(pf.name)} <span class="tag cur">${SYM[pf.currency]}</span></td>
-        <td class="num">${money(r.invested, pf.currency)}</td>
-        <td class="num">${money(r.value, pf.currency)}</td>
-        <td class="num ${cls(r.gain)}">${signed(r.gain, pf.currency)}</td>
-        <td class="num ${cls(r.returnPct)}">${pct(r.returnPct)}</td>
-        <td class="num">${isNum(r.monthInvested) ? money(r.monthInvested, pf.currency) : '—'}</td>
-        <td class="num ${cls(r.monthPnl)}">${isNum(r.monthPnl) ? signed(r.monthPnl, pf.currency) : '—'}</td>
-        <td><span class="note">${esc(r.note || '')}</span></td>
-        <td class="num">
-          <button class="btn small" data-edit-rec="${r.id}" data-pf="${pf.id}">编辑</button>
-          <button class="btn small danger" data-del-rec="${r.id}">删除</button>
-        </td>
-      </tr>`).join('')
-    : '<tr><td colspan="10" class="muted center">暂无记录</td></tr>';
+  const months = [...byMonth.keys()].sort((a, b) => b.localeCompare(a));
+  const total = months.reduce((n, m) => n + byMonth.get(m).length, 0);
+  $('#detailHint').textContent = total ? `${total} 条记录 · ${months.length} 个月份` : '';
+
+  const tbody = $('#detailTable tbody');
+  if (!total) {
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-note">暂无记录，点右上角「＋ 录入本月」开始</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = months
+    .map((m) => {
+      const list = byMonth.get(m).sort((a, b) => a.pf.id - b.pf.id);
+      const t = trendByMonth[m];
+      const sum = t
+        ? `<span class="sum">${list.length} 个组合 · 折${cur === 'CNY' ? '人民币' : esc(cur)} 投入 <b>${money(t.invested, cur)}</b>　市值 <b>${money(t.value, cur)}</b>　收益 <b class="${cls(t.gain)}">${signed(t.gain, cur)}</b></span>`
+        : `<span class="sum">${list.length} 个组合</span>`;
+      const rows = list
+        .map(({ pf, r }) => `
+        <tr>
+          <td><div class="pf-cell">${esc(pf.name)}<span class="mini-pill">${esc(pf.currency)}</span></div></td>
+          <td class="num">${money(r.invested, pf.currency)}</td>
+          <td class="num">${money(r.value, pf.currency)}</td>
+          <td class="num ${cls(r.gain)}">${signed(r.gain, pf.currency)}</td>
+          <td class="num ${cls(r.returnPct)}">${pct(r.returnPct)}</td>
+          <td class="num">${isNum(r.monthInvested) ? money(r.monthInvested, pf.currency) : '—'}</td>
+          <td class="num ${cls(r.monthPnl)}">${isNum(r.monthPnl) ? signed(r.monthPnl, pf.currency) : '—'}</td>
+          <td><span class="note" title="${esc(r.note || '')}">${esc(r.note || '')}</span></td>
+          <td class="num"><div class="row-act">
+            <button class="btn sm ghost" data-edit-rec="${r.id}" data-pf="${pf.id}" aria-label="编辑 ${esc(pf.name)} ${esc(r.month)} 的记录">编辑</button>
+            <button class="btn sm ghost danger-text" data-del-rec="${r.id}" aria-label="删除 ${esc(pf.name)} ${esc(r.month)} 的记录">删除</button>
+          </div></td>
+        </tr>`)
+        .join('');
+      return `<tr class="grp"><td colspan="9"><div class="g"><span>${esc(m)}</span>${sum}</div></td></tr>${rows}`;
+    })
+    .join('');
 }
 
 function renderAll() {
@@ -416,7 +558,16 @@ function buildShareCanvas() {
   cvs.height = H;
   const ctx = cvs.getContext('2d');
   const F = (weight, size) => `${weight} ${size}px ${SHARE_FONT}`;
-  const C = { text: '#1a2233', muted: '#6b7688', sub: '#8a94a5', line: '#e6ebf2', up: '#0d9457', down: '#d92f2f', flat: '#6b7688' };
+  const csv = (n, fb) => (getComputedStyle(document.documentElement).getPropertyValue(n) || '').trim() || fb;
+  const C = {
+    text: csv('--text', '#111827'),
+    muted: csv('--text-2', '#5a6474'),
+    sub: csv('--text-3', '#7d8695'),
+    line: csv('--border', '#e3e7ee'),
+    up: csv('--gain', '#c81e1e'),
+    down: csv('--loss', '#067647'),
+    flat: csv('--flat', '#5a6474'),
+  };
   const tone = (v) => (!isNum(v) || Math.abs(Number(v)) < 1e-9 ? C.flat : Number(v) > 0 ? C.up : C.down);
 
   /* 背景 */
@@ -710,10 +861,94 @@ function updateRecHint() {
 async function openSettings() {
   state.settings = await api('/settings');
   const f = $('#formSettings');
-  f.fx_source.value = state.settings.fx_source;
-  f.fx_usd_cny.value = state.settings.fx_usd_cny;
-  f.fx_hkd_cny.value = state.settings.fx_hkd_cny;
+  const s = state.settings;
+  const m = s.mail || {};
+  f.fx_source.value = s.fx_source;
+  f.fx_usd_cny.value = s.fx_usd_cny;
+  f.fx_hkd_cny.value = s.fx_hkd_cny;
+
+  f.mail_enabled.checked = m.mail_enabled === '1';
+  f.mail_host.value = m.mail_host || '';
+  f.mail_port.value = m.mail_port || '465';
+  f.mail_secure.value = m.mail_secure === '0' ? '0' : '1';
+  f.mail_user.value = m.mail_user || '';
+  f.mail_pass.value = '';
+  f.mail_pass.placeholder = m.mail_pass_set === '1' ? '已设置，留空表示不修改' : '邮箱授权码';
+  f.mail_to.value = m.mail_to || '';
+  f.mail_from.value = m.mail_from || '';
+  f.backup_day.value = m.backup_day || '5';
+  f.backup_hour.value = m.backup_hour || '9';
+  renderMailStatus(m);
   openModal('#modalSettings');
+}
+
+function renderMailStatus(m) {
+  const el = $('#mailStatus');
+  if (!el) return;
+  const parts = [];
+  if (m.last_at) {
+    const at = new Date(m.last_at).toLocaleString('zh-CN', { hour12: false });
+    parts.push(`${m.last_status || '上次发送'} · ${at}`);
+  }
+  if (m.missing && m.missing.length) parts.push(`还缺：${m.missing.join('、')}`);
+  el.textContent = parts.join(' · ');
+  el.className = `mail-status ${m.last_status && m.last_status.startsWith('发送失败') ? 'bad' : m.last_status ? 'ok' : ''}`;
+}
+
+/** 把表单里的邮件配置读成对象（测试发送可先不保存） */
+function readMailForm(f) {
+  return {
+    mail_enabled: f.mail_enabled.checked ? '1' : '0',
+    mail_host: f.mail_host.value.trim(),
+    mail_port: f.mail_port.value.trim() || '465',
+    mail_secure: f.mail_secure.value,
+    mail_user: f.mail_user.value.trim(),
+    mail_pass: f.mail_pass.value,
+    mail_from: f.mail_from.value.trim(),
+    mail_to: f.mail_to.value.trim(),
+    backup_day: f.backup_day.value.trim() || '5',
+    backup_hour: f.backup_hour.value.trim() || '9',
+  };
+}
+
+/* ---------------- 涨跌配色（红涨绿跌 / 绿涨红跌） ---------------- */
+const UPDOWN_LABEL = { red: '红涨绿跌', green: '绿涨红跌' };
+const updownNow = () => (document.documentElement.dataset.updown === 'green' ? 'green' : 'red');
+
+function applyUpDown(mode, { persist = false } = {}) {
+  const m = mode === 'green' ? 'green' : 'red';
+  const root = document.documentElement;
+  if (m === 'green') root.dataset.updown = 'green';
+  else delete root.dataset.updown; // red 走默认值，删属性最干净
+
+  const label = UPDOWN_LABEL[m];
+  const btn = $('#btnUpDown');
+  if (btn) {
+    btn.title = `涨跌配色：${label}（点击切换）`;
+    btn.setAttribute('aria-label', `涨跌配色：${label}，点击切换`);
+  }
+  const lbl = $('#upDownLbl');
+  if (lbl) lbl.textContent = label;
+  const mi = $('#moreUpDown');
+  if (mi) mi.textContent = `涨跌配色：${label}`;
+
+  if (persist) {
+    try { localStorage.setItem('pf_updown', m); } catch { /* 隐私模式忽略 */ }
+  }
+  return m;
+}
+
+async function toggleUpDown() {
+  const prev = updownNow();
+  const next = prev === 'green' ? 'red' : 'green';
+  applyUpDown(next, { persist: true });
+  toast(`涨跌配色：${UPDOWN_LABEL[next]}`);
+  try {
+    await api('/settings', { method: 'PATCH', body: JSON.stringify({ updown: next }) });
+  } catch (err) {
+    applyUpDown(prev, { persist: true }); // 保存失败回滚
+    toast(`配色保存失败，已恢复：${err.message}`, true);
+  }
 }
 
 /* ---------------- 事件绑定 ---------------- */
@@ -722,6 +957,58 @@ function bind() {
   $('#btnAddRecord').onclick = () => openRecordModal();
   $('#btnSettings').onclick = openSettings;
   $('#btnShare').onclick = openShare;
+  $('#btnUpDown')?.addEventListener('click', toggleUpDown);
+  const bannerBtn = $('#btnBanner');
+  if (bannerBtn) bannerBtn.onclick = () => openRecordModal();
+
+  // 窄屏「更多」菜单
+  const moreBtn = $('#btnMore');
+  const moreMenu = $('#moreMenu');
+  if (moreBtn && moreMenu) {
+    const closeMore = () => { moreMenu.hidden = true; moreBtn.setAttribute('aria-expanded', 'false'); };
+    moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      const open = moreMenu.hidden;
+      moreMenu.hidden = !open;
+      moreBtn.setAttribute('aria-expanded', String(open));
+    };
+    document.addEventListener('click', (e) => { if (!moreMenu.contains(e.target) && !moreBtn.contains(e.target)) closeMore(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(); });
+    moreMenu.onclick = (e) => {
+      const b = e.target.closest('[data-more]');
+      if (!b) return;
+      closeMore();
+      const map = { 'add-portfolio': '#btnAddPortfolio', share: '#btnShare', settings: '#btnSettings', logout: '#btnLogout', updown: '#btnUpDown' };
+      $(map[b.dataset.more])?.click();
+    };
+  }
+
+  // 月度明细导出 CSV（Excel 可直接打开）
+  const csvBtn = $('#btnCsv');
+  if (csvBtn) {
+    csvBtn.onclick = () => {
+      const o = state.overview;
+      const rows = [];
+      for (const pf of o.portfolios) {
+        for (const r of pf.history) {
+          rows.push([r.month, pf.name, pf.currency, r.invested, r.value, r.gain, r.returnPct, r.monthInvested ?? '', r.monthPnl ?? '', r.note || '']);
+        }
+      }
+      if (!rows.length) return toast('还没有记录可导出', true);
+      rows.sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+      const cell = (v) => {
+        const s = String(v ?? '');
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const head = ['月份', '组合', '计价币种', '投入本金', '当前市值', '收益金额', '收益率(%)', '本月投入', '本月盈亏', '备注'];
+      const csv = '\ufeff' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = `投资组合月报-${o.summary.currentMonth}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+  }
 
   const logout = $('#btnLogout');
   if (logout) {
@@ -799,12 +1086,63 @@ function bind() {
     try {
       await api('/settings', {
         method: 'PATCH',
-        body: JSON.stringify({ fx_source: f.fx_source.value, fx_usd_cny: f.fx_usd_cny.value, fx_hkd_cny: f.fx_hkd_cny.value }),
+        body: JSON.stringify({
+          fx_source: f.fx_source.value,
+          fx_usd_cny: f.fx_usd_cny.value,
+          fx_hkd_cny: f.fx_hkd_cny.value,
+          ...readMailForm(f),
+        }),
       });
       closeModal('#modalSettings');
       toast('设置已保存');
       await refresh(true);
     } catch (err) { toast(err.message, true); }
+  };
+
+  $('#btnMailTest').onclick = async (e) => {
+    const btn = e.currentTarget;
+    const f = $('#formSettings');
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = '发送中…';
+    try {
+      const r = await api('/mail/test', { method: 'POST', body: JSON.stringify(readMailForm(f)) });
+      toast(`测试邮件已发往 ${r.to.join('、')}，检查收件箱和垃圾箱`);
+      const s = await api('/settings');
+      state.settings = s;
+      renderMailStatus(s.mail || {});
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  };
+
+  $('#btnBackupNow').onclick = async (e) => {
+    const ok = await confirmSimple({
+      title: '立即备份',
+      text: '把当前全部组合与月度记录打包成 JSON，发送到设置里的收件邮箱。',
+      okText: '发送',
+    });
+    if (!ok) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = '发送中…';
+    try {
+      const f = $('#formSettings');
+      const r = await api('/backup/send', { method: 'POST', body: JSON.stringify(readMailForm(f)) });
+      toast(`已发送 ${r.file}（${r.summary.portfolios} 组合 / ${r.summary.records} 条记录）`);
+      const s = await api('/settings');
+      state.settings = s;
+      renderMailStatus(s.mail || {});
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
   };
 
   $('#btnExport').onclick = async () => {
@@ -850,7 +1188,11 @@ function bind() {
     const b = e.target.closest('button[data-mode]');
     if (!b) return;
     state.trendMode = b.dataset.mode;
-    $$('#trendMode button').forEach((x) => x.classList.toggle('active', x === b));
+    $$('#trendMode button').forEach((x) => {
+      const on = x === b;
+      x.classList.toggle('active', on);
+      x.setAttribute('aria-pressed', String(on));
+    });
     renderTrend();
   };
 
@@ -919,6 +1261,7 @@ function bind() {
 
 async function refresh(forceFx = false) {
   state.overview = await api('/overview' + (forceFx ? '?force=1' : ''));
+  applyUpDown(state.overview?.ui?.updown, { persist: true }); // 服务端为准，顺带校准本地缓存
   renderAll();
 }
 

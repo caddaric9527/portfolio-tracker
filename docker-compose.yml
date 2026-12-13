@@ -1,6 +1,6 @@
 services:
   portfolio:
-    image: portfolio-tracker:2026.11.29
+    image: portfolio-tracker:2026.12.13.1
     build: .
     container_name: portfolio
     restart: unless-stopped

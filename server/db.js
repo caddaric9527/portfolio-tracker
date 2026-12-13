@@ -42,6 +42,24 @@ const DEFAULT_SETTINGS = {
   fx_usd_cny: '7.10',
   fx_hkd_cny: '0.92',
   fx_source: 'auto', // auto = open.er-api.com，manual = 用上面手填的
+
+  // 涨跌配色：red = 红涨绿跌（A股/国内惯例），green = 绿涨红跌（欧美惯例）
+  updown: 'red',
+
+  // 每月自动备份到邮箱
+  mail_enabled: '0',
+  mail_host: '',
+  mail_port: '465',
+  mail_secure: '1', // 1 = SSL/TLS（465），0 = STARTTLS/明文（587、25）
+  mail_user: '',
+  mail_pass: '',
+  mail_from: '', // 留空则用 mail_user，部分邮箱要求发件人与登录账号一致
+  mail_to: '',
+  backup_day: '5', // 每月几号发，1-28
+  backup_hour: '9', // 北京时间几点后发，0-23
+  mail_last_month: '', // 已成功发送的月份 YYYY-MM，用于防重复
+  mail_last_at: '',
+  mail_last_status: '',
 };
 
 const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
